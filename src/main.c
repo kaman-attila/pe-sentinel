@@ -68,6 +68,28 @@ int main(int argc, char *argv[])
         return 0;
     }
 
+    uint64_t entry_point = (uint64_t)pe_offset + 40;
+    if (entry_point > (uint64_t)LONG_MAX || fseek(file, (long)entry_point, SEEK_SET) != 0)
+    {
+        fprintf(stderr, "I could not seek to entry point offset.\n");
+        return 0;
+    }
+
+    uint8_t entry_point_bytes[4];
+    if (fread(entry_point_bytes, 1, sizeof(entry_point_bytes), file) != sizeof(entry_point_bytes))
+    {
+        fprintf(stderr, "I could not read AddressOfEntryPoint.\n");
+        return 0;
+    }
+
+    uint32_t entry_point_rva =
+        ((uint32_t)raw[0]) |
+        ((uint32_t)raw[1] << 8) |
+        ((uint32_t)raw[2] << 16) |
+        ((uint32_t)raw[3] << 24);
+
+    printf("Entry point RVA: 0x%08X\n", (unsigned int)entry_point_rva);
+
     fclose(file);
     return 0;
 }
