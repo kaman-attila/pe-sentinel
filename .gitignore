@@ -1,0 +1,4 @@
+*.o
+/pe_sentinel
+*.exe
+!tests/bin/*.exe
