@@ -1,3 +1,4 @@
+#include <limits.h>
 #include <stdio.h>
 #include <stdint.h>
 
@@ -48,8 +49,24 @@ int main(int argc, char *argv[])
         ((uint32_t)raw[2] << 16) |
         ((uint32_t)raw[3] << 24);
 
-    // TODO 3: go there and check for "PE\0\0"
-    // TODO 4: print the entry point RVA (signature position + 40)
+    if ((uint64_t)pe_offset > (uint64_t)LONG_MAX || fseek(file, (long)pe_offset, SEEK_SET) != 0)
+    {
+        fprintf(stderr, "I could not seek to PE offset 0x.%X\n", pe_offset);
+        return 0;
+    }
+
+    uint8_t sig[4];
+    if (fread(sig, 1, sizeof(sig), file) != sizeof(sig))
+    {
+        fprintf(stderr, "I could not read PE signature at offset 0x.%X\n", pe_offset);
+        return 0;
+    }
+
+    if (sig[0] != 'P' || sig[1] != 'E' || sig[2] != '\0' || sig[3] != '\0')
+    {
+        fprintf(stderr, "Missing PE signature at offset 0x.%X\n", pe_offset);
+        return 0;
+    }
 
     fclose(file);
     return 0;
