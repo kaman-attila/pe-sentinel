@@ -17,4 +17,6 @@ void pe_free(PEFile *pe);
 
 bool pe_read(const PEFile *pe, size_t offset, void *out, size_t len);
 
+bool rva_to_offset(const PEFile *pe, uint32_t rva, size_t *out);
+
 #endif

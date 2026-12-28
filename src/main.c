@@ -127,6 +127,16 @@ int main(int argc, char *argv[])
 
     printf("Entry point RVA: 0x%08X\n", (unsigned int)entry_point_rva);
 
+    size_t entry_offset;
+    if (rva_to_offset(&pe, entry_point_rva, &entry_offset))
+    {
+        printf("Entry point file offset: 0x%zX\n", entry_offset);
+    }
+    else
+    {
+        printf("Entry point has no file offset\n");
+    }
+
     if (!pe_print_sections(&pe, pe_offset))
     {
         goto cleanup;
