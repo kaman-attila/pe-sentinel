@@ -118,78 +118,20 @@ bool rva_to_offset(const PEFile *pe, uint32_t rva, size_t *out)
         return false;
     }
 
-    uint8_t mz[2];
-    if (!pe_read(pe, 0, mz, sizeof(mz)) || mz[0] != 'M' || mz[1] != 'Z')
+    if (rva < pe->size_of_headers)
     {
-        return false;
-    }
-
-    uint32_t pe_offset;
-    if (!pe_read(pe, 0x3C, &pe_offset, sizeof(pe_offset)))
-    {
-        return false;
-    }
-
-    uint8_t pe_sig[4];
-    if (!pe_read(pe, pe_offset, pe_sig, sizeof(pe_sig)) ||
-        pe_sig[0] != 'P' || pe_sig[1] != 'E' ||
-        pe_sig[2] != '\0' || pe_sig[3] != '\0')
-    {
-        return false;
-    }
-
-    if (pe_offset > pe->size || pe->size - pe_offset < 4 + sizeof(CoffHeader))
-    {
-        return false;
-    }
-
-    CoffHeader coff;
-    if (!pe_read(pe, (size_t)pe_offset + 4, &coff, sizeof(coff)))
-    {
-        return false;
-    }
-
-    if (coff.NumberOfSections > PE_MAX_SECTIONS)
-    {
-        return false;
-    }
-
-    size_t opt_offset = (size_t)pe_offset + 4 + sizeof(CoffHeader);
-    if (coff.SizeOfOptionalHeader > pe->size - opt_offset)
-    {
-        return false;
-    }
-
-    if (coff.SizeOfOptionalHeader >= 64)
-    {
-        uint32_t size_of_headers;
-        if (!pe_read(pe, opt_offset + 60, &size_of_headers, sizeof(size_of_headers)))
+        if (rva >= pe->size)
         {
             return false;
         }
-
-        if (rva < size_of_headers)
-        {
-            if (rva >= pe->size)
-            {
-                return false;
-            }
-            *out = (size_t)rva;
-            return true;
-        }
+        *out = (size_t)rva;
+        return true;
     }
 
-    size_t table_offset = opt_offset + coff.SizeOfOptionalHeader;
-    size_t table_bytes = (size_t)coff.NumberOfSections * sizeof(SectionHeader);
-    if (table_bytes > pe->size - table_offset)
-    {
-        return false;
-    }
-
-    for (uint16_t i = 0; i < coff.NumberOfSections; i++)
+    for (uint16_t i = 0; i < pe->coff.NumberOfSections; i++)
     {
         SectionHeader sec;
-        size_t sec_offset = table_offset + (size_t)i * sizeof(SectionHeader);
+        size_t sec_offset = pe->table_offset + (size_t)i * sizeof(SectionHeader);
         if (!pe_read(pe, sec_offset, &sec, sizeof(sec)))
         {
             return false;
@@ -221,4 +163,130 @@ bool rva_to_offset(const PEFile *pe, uint32_t rva, size_t *out)
     }
 
     return false;
+}
+
+bool pe_parse(PEFile *pe)
+{
+    if (pe == NULL || pe->data == NULL)
+    {
+        return false;
+    }
+
+    pe->pe_offset = 0;
+    pe->coff = (CoffHeader){0};
+    pe->opt_offset = 0;
+    pe->table_offset = 0;
+    pe->size_of_headers = 0;
+
+    uint8_t mz[2];
+    if (!pe_read(pe, 0, mz, sizeof(mz)) || mz[0] != 'M' || mz[1] != 'Z')
+    {
+        fprintf(stderr, "Missing MZ signature.\n");
+        return false;
+    }
+
+    uint32_t pe_offset = 0;
+    if (!pe_read(pe, 0x3C, &pe_offset, sizeof(pe_offset)))
+    {
+        fprintf(stderr, "I could not read e_lfanew at offset 0x3C.\n");
+        return false;
+    }
+
+    uint8_t pe_sig[4];
+    if (!pe_read(pe, pe_offset, pe_sig, sizeof(pe_sig)) ||
+        memcmp(pe_sig, "PE\0\0", 4) != 0)
+    {
+        fprintf(stderr, "Missing PE signature at offset 0x%X\n", (unsigned int)pe_offset);
+        return false;
+    }
+
+    CoffHeader coff;
+    if (!pe_read(pe, (size_t)pe_offset + 4, &coff, sizeof(coff)))
+    {
+        fprintf(stderr, "COFF header is out of bounds\n");
+        return false;
+    }
+
+    if (coff.NumberOfSections > PE_MAX_SECTIONS)
+    {
+        fprintf(stderr, "Too many sections (%u, max: %d)\n",
+                (unsigned int)coff.NumberOfSections, PE_MAX_SECTIONS);
+        return false;
+    }
+
+    size_t optional_offset = (size_t)pe_offset + 4 + sizeof(CoffHeader);
+    if (coff.SizeOfOptionalHeader > pe->size - optional_offset)
+    {
+        fprintf(stderr, "Optional header extends past end of file.\n");
+        return false;
+    }
+
+    uint32_t size_of_headers = 0;
+    if (coff.SizeOfOptionalHeader >= 64)
+    {
+        if (!pe_read(pe, optional_offset + 60, &size_of_headers, sizeof(size_of_headers)))
+        {
+            fprintf(stderr, "I could not read SizeOfHeaders.\n");
+            return false;
+        }
+    }
+
+    size_t table_offset = optional_offset + coff.SizeOfOptionalHeader;
+    size_t table_bytes = (size_t)coff.NumberOfSections * sizeof(SectionHeader);
+    if (table_bytes > pe->size - table_offset)
+    {
+        fprintf(stderr, "Error: section table is truncated\n");
+        return false;
+    }
+
+    pe->pe_offset = pe_offset;
+    pe->coff = coff;
+    pe->opt_offset = optional_offset;
+    pe->table_offset = table_offset;
+    pe->size_of_headers = size_of_headers;
+    return true;
+}
+
+bool pe_print_sections(const PEFile *pe)
+{
+    if (pe == NULL || pe->pe_offset > pe->size || pe->size - pe->pe_offset < 4 + sizeof(CoffHeader))
+    {
+        fprintf(stderr, "Error: COFF header is out of bounds\n");
+        return false;
+    }
+
+    printf("Number of sections: %u\n", (unsigned int)pe->coff.NumberOfSections);
+
+    if (pe->coff.NumberOfSections > PE_MAX_SECTIONS)
+    {
+        fprintf(stderr, "Error: too many sections (%u, max %d)\n",
+                (unsigned int)pe->coff.NumberOfSections, PE_MAX_SECTIONS);
+        return false;
+    }
+
+    for (uint16_t i = 0; i < pe->coff.NumberOfSections; i++)
+    {
+        SectionHeader sec;
+        size_t offset = pe->table_offset + (size_t)i * sizeof(SectionHeader);
+
+        if (!pe_read(pe, offset, &sec, sizeof(sec)))
+        {
+            fprintf(stderr, "Error: could not read section header %u\n", (unsigned int)i);
+            return false;
+        }
+
+        char r = (sec.Characteristics & PE_SCN_MEM_READ) ? 'R' : '-';
+        char w = (sec.Characteristics & PE_SCN_MEM_WRITE) ? 'W' : '-';
+        char x = (sec.Characteristics & PE_SCN_MEM_EXECUTE) ? 'X' : '-';
+
+        printf("%-8.8s  VA: 0x%08X  VSize: 0x%08X  RawOff: 0x%08X  RawSize: 0x%08X  Perm: %c%c%c\n",
+               (const char *)sec.Name,
+               (unsigned int)sec.VirtualAddress,
+               (unsigned int)sec.VirtualSize,
+               (unsigned int)sec.PointerToRawData,
+               (unsigned int)sec.SizeOfRawData,
+               r, w, x);
+    }
+
+    return true;
 }
