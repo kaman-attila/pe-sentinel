@@ -290,3 +290,24 @@ bool pe_print_sections(const PEFile *pe)
 
     return true;
 }
+
+bool pe_print_headers(const PEFile *pe)
+{
+    printf("DOS header @ 0x0\n");
+    printf("e_magic: MZ\n");
+    printf("e_lfanew: 0x%X\n", (unsigned int)pe->pe_offset);
+
+    printf("PE signature @ 0x%X\n", (unsigned int)pe->pe_offset);
+
+    printf("COFF header @ 0x%X\n", (unsigned int)(pe->pe_offset + 4));
+    printf("Machine: 0x%04X\n", (unsigned int)pe->coff.Machine);
+    printf("Sections: %u\n", (unsigned int)pe->coff.NumberOfSections);
+    printf("Time: %u\n", (unsigned int)pe->coff.TimeDateStamp);
+    printf("Pointer to Symbol: %u\n", (unsigned int)pe->coff.PointerToSymbolTable);
+    printf("Symbol count: %u\n", (unsigned int)pe->coff.NumberOfSymbols);
+    printf("Header size: %u\n", (unsigned int)pe->coff.SizeOfOptionalHeader);
+    printf("Characteristics: %u\n", (unsigned int)pe->coff.Characteristics);
+
+    printf("Optional header @ 0x%zX\n", pe->opt_offset);
+    printf("Entry point RV @ 0x%zX\n", pe->opt_offset + 16);
+}

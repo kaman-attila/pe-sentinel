@@ -24,5 +24,6 @@ bool pe_read(const PEFile *pe, size_t offset, void *out, size_t len);
 bool pe_parse(PEFile *pe);
 bool rva_to_offset(const PEFile *pe, uint32_t rva, size_t *out);
 bool pe_print_sections(const PEFile *pe);
+bool pe_print_headers(const PEFile *pe);
 
 #endif
